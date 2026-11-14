@@ -5,5 +5,5 @@ include src/custodian-dinstall.service
 include src/custodian-dinstall.timer
 recursive-include systemd *.service *.timer *.default
 recursive-include tests *.py
-recursive-include docs *.md
+recursive-include docs *.md *.1
 recursive-include examples *.toml

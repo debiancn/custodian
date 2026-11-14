@@ -1,0 +1,303 @@
+.TH CUSTODIAN 1 "November 2026" "custodian 0.4.2" "User Commands"
+.SH NAME
+custodian \- maintain aptly repositories and publish searchable package metadata
+.SH SYNOPSIS
+.B custodian
+.RB [ \-\-config " " FILE ]
+.I COMMAND
+.RI [ OPTIONS ]
+.SH DESCRIPTION
+.B custodian
+validates and downloads Debian packages, imports them into existing aptly
+repositories, updates published distributions, and generates search JSON.
+It records task progress in SQLite so that failed imports and publications
+can be retried.
+.PP
+Run the command as the account that owns the aptly repository and its
+signing keys.
+Targets must be existing local aptly repositories, published with the same
+name as their distribution at the root of the local publication directory.
+.PP
+Mutating commands share a lock in the state directory.
+An invocation fails if another maintenance command holds that lock.
+Packages with identical content are reused.
+Conflicting content for the same package name, version and architecture is
+reported without forcing replacement.
+.SH GLOBAL OPTIONS
+.TP
+.BI \-\-config " FILE"
+Read maintenance settings from
+.IR FILE .
+The default is
+.IR /etc/custodian/maintenance.toml .
+Place this option before the command name.
+.TP
+.BR \-h ", " \-\-help
+Display help.
+Each command also accepts this option.
+.SH COMMANDS
+.TP
+.BR plan " [\-\-check\-upstream]"
+Show the repository inventory and the old versions selected by the
+retention policy, without changing repository contents or task state.
+.B \-\-check\-upstream
+also retrieves and verifies upstream indexes, without downloading packages.
+.TP
+.BR fetch " [\-\-force\-check]"
+Download packages from configured sources and queue them for import.
+This does not import or publish packages.
+.B \-\-force\-check
+checks all sources regardless of their configured check interval.
+.TP
+.BR run " [\-\-no\-fetch] [\-\-force\-check] [\-\-cleanup]"
+Retry pending publications, check due sources, import queued packages,
+publish changes, and refresh search JSON.
+.B \-\-no\-fetch
+processes existing work without checking sources.
+.B \-\-force\-check
+ignores source check intervals.
+.B \-\-cleanup
+applies the retention policy and collects unreferenced files after the
+maintenance steps succeed.
+.TP
+.B publish
+Retry pending publications and refresh search JSON, without downloading or
+importing new packages.
+.TP
+.B status
+Print recorded task states, conflicts, source errors, pending publications
+and pending search metadata updates.
+.TP
+.BI "enqueue \-\-repo " "TARGET " "[\-\-repo TARGET ...] FILE"
+Validate a local binary package or complete source package and copy it to
+the task cache for later import.
+Repeat
+.B \-\-repo
+to select multiple target repositories.
+Use
+.B run \-\-no\-fetch
+to import and publish queued work.
+.TP
+.BI "upload \-\-repo " "TARGET " "[\-\-repo TARGET ...] [OPTIONS] FILE ..."
+Validate all supplied files, then immediately import them into the selected
+repositories, publish changes and refresh search JSON.
+This processes only the submitted jobs and selected repositories.
+Repeat
+.B \-\-repo
+to select multiple targets.
+A per-upload TOML file is not required; see
+.B UPLOAD OPTIONS
+below.
+.TP
+.BI "retry " JOB_ID
+Mark the conflicted targets of a recorded job as pending after the
+conflict has been resolved.
+This neither imports the job immediately nor forces replacement.
+Follow it with
+.BR "run \-\-no\-fetch" .
+.TP
+.BR cleanup " [\-\-dry\-run]"
+Remove old versions selected by the configured retention policy, publish
+and verify the updated indexes, refresh search JSON, and run aptly's
+.B db cleanup
+to collect globally unreferenced files.
+Then remove completed task cache objects that have no remaining repository
+or pending/conflicted task references.
+.B \-\-dry\-run
+shows the proposed removals and aptly's collection preview without
+removing files or repository references.
+.SH UPLOAD OPTIONS
+If the maintenance configuration exists,
+.B upload
+uses its common paths and ignores its download source definitions.
+Otherwise it uses
+.I /etc/aptly.conf
+and
+.IR /srv/repo/custodian ,
+and derives the publication directory from aptly's
+.B rootDir
+setting.
+An explicitly supplied
+.B \-\-config
+file must exist.
+The following options override the common paths:
+.TP
+.BI \-\-aptly\-config " FILE"
+Use this aptly JSON configuration.
+Unless
+.B \-\-publish\-root
+is also supplied, derive the publication directory from its
+.BR rootDir .
+.TP
+.BI \-\-aptly\-binary " PATH"
+Use this aptly executable instead of
+.IR /usr/bin/aptly .
+.TP
+.BI \-\-state\-dir " DIRECTORY"
+Store task state, cached packages and the maintenance lock here.
+.TP
+.BI \-\-publish\-root " DIRECTORY"
+Use this local aptly publication directory, containing
+.I dists/
+and the generated
+.I info/
+search JSON files.
+.SH INPUT FILES
+.B upload
+and
+.B enqueue
+accept binary Debian packages and
+.I .dsc
+source package descriptions.
+The
+.I .dsc
+and every file it references must be in the same directory.
+All referenced sizes and SHA256 checksums are verified before import.
+Original input files are retained.
+.PP
+Uploads are copied into the state directory and checked again before
+import.
+Re-running
+.B upload
+rechecks a previous conflict or retries a failed publication.
+.SH CONFIGURATION
+The maintenance configuration uses TOML.
+Relative paths are resolved against the configuration file's directory.
+The top-level
+.B state_dir
+defaults to
+.IR /srv/repo/custodian .
+The
+.B [aptly]
+table accepts
+.BR binary ,
+.BR config ,
+and
+.BR publish_root ,
+with defaults
+.IR /usr/bin/aptly ,
+.IR /etc/aptly.conf ,
+and
+.IR /srv/repo/aptly/public .
+The state directory must be outside the publication directory.
+.PP
+Each
+.B [[sources]]
+table names an
+.B apt
+or
+.B direct
+source and specifies its URL, package names and target repositories.
+APT sources require a trusted
+.B keyring
+for InRelease signature and index verification.
+Direct sources select one package and may pin its
+.B sha256
+and
+.BR size .
+The
+.B check_interval
+is measured in seconds and defaults to 86400.
+The
+.B keep_versions
+value defaults to 1.
+See the installed example for a complete configuration.
+.SH RETENTION AND RECOVERY
+Retention applies only to package names and repositories selected by
+configured sources.
+The newest
+.B keep_versions
+versions are kept separately for each package name and architecture,
+using Debian version ordering.
+Equivalent Debian versions count as one version and are kept together.
+.PP
+Before modifying a repository, custodian records the pending publication.
+A failed publication or index verification stops file collection and can
+be retried with
+.B publish
+or
+.BR cleanup .
+The aptly collection step covers the entire aptly database; files still
+referenced by another repository or snapshot are retained.
+Task history and original upload files are retained after cache cleanup.
+.SH OUTPUT AND EXIT STATUS
+Command results are written as JSON to standard output.
+Diagnostics are written to standard error.
+.TP
+.B 0
+The command completed successfully.
+.TP
+.B 1
+A maintenance, configuration, validation or publication error occurred.
+Completed steps remain recorded for retry.
+.TP
+.B 2
+Invalid command-line arguments.
+.SH FILES
+.TP
+.I /etc/custodian/maintenance.toml
+Default maintenance configuration.
+.TP
+.I /srv/repo/custodian/state.sqlite3
+Default task database.
+.TP
+.I /srv/repo/custodian/objects/
+Default package cache.
+.TP
+.I /srv/repo/custodian/maintenance.lock
+Default maintenance lock.
+.TP
+.I /usr/share/doc/python3-custodian/examples/maintenance.toml
+Example maintenance configuration.
+.TP
+.I /usr/share/doc/python3-custodian/maintenance.md
+Additional workflow and deployment notes; may be compressed.
+.SH EXAMPLES
+Inspect configured changes:
+.PP
+.nf
+custodian plan \-\-check\-upstream
+custodian cleanup \-\-dry\-run
+.fi
+.PP
+Upload a binary package immediately:
+.PP
+.nf
+custodian upload \-\-repo trixie package.deb
+.fi
+.PP
+Upload a complete source package to two distributions:
+.PP
+.nf
+custodian upload \-\-repo bookworm \-\-repo trixie package.dsc
+.fi
+.PP
+Queue a package, then process queued work:
+.PP
+.nf
+custodian enqueue \-\-repo trixie package.deb
+custodian run \-\-no\-fetch
+.fi
+.PP
+Run configured maintenance and apply retention:
+.PP
+.nf
+custodian \-\-config /path/to/maintenance.toml run \-\-cleanup
+.fi
+.SH SYSTEMD
+The Debian package provides
+.B custodian-maintenance.service
+and
+.BR custodian-maintenance.timer .
+The service runs as the
+.B repo
+user and executes
+.BR "custodian run \-\-cleanup" .
+The timer runs four minutes after boot and then every thirteen minutes.
+The package does not enable or start these units automatically.
+The separate search metadata timer may remain enabled.
+.SH SEE ALSO
+.BR aptly (1),
+.BR dpkg-deb (1),
+.BR dpkg-source (1),
+.BR systemctl (1)

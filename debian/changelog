@@ -1,3 +1,12 @@
+custodian (0.4.2) unstable; urgency=medium
+
+  * Install a custodian(1) manual covering commands, configuration,
+    uploads, retention, recovery and examples.
+  * Include the manual in source distributions and remove its
+    no-manual-page lintian override.
+
+ -- Boyuan Yang <byang@debian.org>  Fri, 13 Nov 2026 22:16:34 -0500
+
 custodian (0.4.1) unstable; urgency=medium
 
   * Add verified downloads, recoverable imports and publication, task
