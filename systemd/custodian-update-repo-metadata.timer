@@ -1,10 +1,10 @@
 [Unit]
-Description=Refresh DebianCN repository search metadata every five minutes
+Description=Refresh DebianCN repository search metadata every thirteen minutes
 
 [Timer]
-OnCalendar=*:0/5
-Persistent=true
-RandomizedDelaySec=30s
+OnBootSec=2min
+OnUnitActiveSec=13min
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target

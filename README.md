@@ -82,5 +82,5 @@ uv build
 uv run update-repo-metadata --repo-dir /srv/repo/aptly/public
 ```
 
-元数据更新命令执行一次后退出；`custodian-update-repo-metadata.timer` 每5分钟触发一次。
+元数据更新命令执行一次后退出；`custodian-update-repo-metadata.timer` 每13分钟触发一次。
 

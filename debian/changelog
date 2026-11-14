@@ -1,4 +1,4 @@
-custodian (0.4.0) UNRELEASED; urgency=medium
+custodian (0.4.0) unstable; urgency=medium
 
   * Modernize the setuptools build with pyproject.toml and a src layout.
   * debian/control: use debhelper compat 14, pybuild-plugin-pyproject
@@ -17,14 +17,14 @@ custodian (0.4.0) UNRELEASED; urgency=medium
   * Generate frontend-compatible JSON in one-shot updates with safe
     staged replacement, checksum and input-race checks, locking and
     stale temporary-file recovery.
-  * Run metadata generation from a five-minute systemd timer and
+  * Run metadata generation from a thirteen-minute systemd timer and
     preserve the existing command entry point.
   * debian/source/options: exclude virtual environments and generated
     build/cache files from native source archives.
   * debian/copyright: use the HTTPS format URI.
   * debian/source/lintian-overrides: add source overrides.
 
- -- Boyuan Yang <byang@debian.org>  Fri, 13 Nov 2026 20:58:48 -0500
+ -- Boyuan Yang <byang@debian.org>  Fri, 13 Nov 2026 21:20:39 -0500
 
 custodian (0.0.20180321~deb9u1) stretch; urgency=medium
 
