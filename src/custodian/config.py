@@ -4,6 +4,7 @@ import json
 import re
 import tomllib
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
@@ -16,6 +17,7 @@ class Config:
     aptly_config: Path
     publish_root: Path
     sources: tuple[dict, ...] = ()
+    health: dict = dataclass_field(default_factory=dict)
 
     @property
     def repositories(self):
@@ -76,6 +78,7 @@ def load_config(path, *, include_sources=True):
         local(aptly.get("config", "/etc/aptly.conf")),
         publish_root,
         tuple(sources),
+        health_settings(data.get("health", {})) if include_sources else {},
     )
 
 
@@ -120,3 +123,40 @@ def upload_config(
     if state.is_relative_to(public):
         raise ValueError("state_dir must be outside the public repository")
     return Config(state, binary, configuration, public, ())
+
+
+_HEALTH_DEFAULTS = {
+    "max_run_age": 3600,
+    "max_pending_age": 3600,
+    "max_pending_tasks": 100,
+    "min_free_bytes": 1073741824,
+    "min_free_percent": 10.0,
+    "http_timeout": 10.0,
+    "public_url": None,
+}
+
+
+def health_settings(values):
+    if not isinstance(values, dict):
+        raise ValueError("health must be a TOML table")
+    unknown = set(values) - _HEALTH_DEFAULTS.keys()
+    if unknown:
+        raise ValueError(f"Unknown health settings: {sorted(unknown)}")
+    settings = _HEALTH_DEFAULTS | values
+    for name in ("max_run_age", "max_pending_age", "max_pending_tasks", "min_free_bytes"):
+        value = settings[name]
+        if type(value) is not int or value < 0 or (name.endswith("age") and value == 0):
+            raise ValueError(f"health.{name} must be a valid non-negative integer")
+    for name in ("min_free_percent", "http_timeout"):
+        value = settings[name]
+        if (
+            type(value) not in (int, float)
+            or not 0 <= value < float("inf")
+            or (name == "http_timeout" and value == 0)
+        ):
+            raise ValueError(f"health.{name} must be a valid finite number")
+    if settings["min_free_percent"] > 100:
+        raise ValueError("health.min_free_percent cannot exceed 100")
+    if settings["public_url"] is not None and not isinstance(settings["public_url"], str):
+        raise ValueError("health.public_url must be a URL string")
+    return settings

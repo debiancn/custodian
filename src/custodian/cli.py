@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 
 from .config import load_config, upload_config
+from .health import check_health
 from .maintenance import Maintenance
 from .state import status
 
@@ -31,6 +32,10 @@ def main(argv=None):
     fetch.add_argument("--force-check", action="store_true")
     commands.add_parser("publish", help="retry pending publications")
     commands.add_parser("status", help="show persisted task progress")
+    health = commands.add_parser(
+        "health", help="check maintenance progress, disk and published indexes"
+    )
+    health.add_argument("--public-url", help="also check this public repository URL over HTTP")
     enqueue = commands.add_parser(
         "enqueue", help="validate and queue a local deb or complete dsc bundle"
     )
@@ -67,6 +72,10 @@ def main(argv=None):
             )
         else:
             config = load_config(args.config or DEFAULT_CONFIG)
+        if args.command == "health":
+            result = check_health(config, public_url=args.public_url)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["healthy"] else 1
         worker = Maintenance(config)
         if args.command == "plan":
             result = worker.preview(args.check_upstream)

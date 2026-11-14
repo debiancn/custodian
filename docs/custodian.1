@@ -1,4 +1,4 @@
-.TH CUSTODIAN 1 "November 2026" "custodian 0.4.2" "User Commands"
+.TH CUSTODIAN 1 "November 2026" "custodian 0.4.3" "User Commands"
 .SH NAME
 custodian \- maintain aptly repositories and publish searchable package metadata
 .SH SYNOPSIS
@@ -67,6 +67,15 @@ importing new packages.
 .B status
 Print recorded task states, conflicts, source errors, pending publications
 and pending search metadata updates.
+.TP
+.BR health " [\-\-public\-url URL]"
+Check recent full-run success, queued targets, publication and source
+errors, disk space, local repository indexes and search JSON.
+With a configured public URL, also check the published files over HTTP.
+This command is read-only and does not invoke aptly.
+See
+.B HEALTH CHECKS
+for thresholds and exit status.
 .TP
 .BI "enqueue \-\-repo " "TARGET " "[\-\-repo TARGET ...] FILE"
 Validate a local binary package or complete source package and copy it to
@@ -202,6 +211,65 @@ The
 .B keep_versions
 value defaults to 1.
 See the installed example for a complete configuration.
+.SH HEALTH CHECKS
+The optional
+.B [health]
+configuration table accepts the following settings:
+.TP
+.B max_run_age
+Maximum seconds since a successful full
+.B run
+(default 3600).
+Manual uploads, fetches, publications and runs with
+.B \-\-no\-fetch
+do not refresh this timestamp.
+An upgraded database requires a successful full run to establish it.
+.TP
+.B max_pending_age
+Maximum age of pending import or publication work in seconds (default 3600).
+Repeated failures do not reset the pending age.
+.TP
+.B max_pending_tasks
+Maximum number of pending target records (default 100).
+Conflicts and recorded errors are reported immediately.
+.TP
+.BR min_free_bytes ", " min_free_percent
+Minimum available space for both the state and publication directories.
+Defaults are 1073741824 bytes and 10 percent; both limits apply.
+.TP
+.B public_url
+Optional public repository base URL.
+The command option
+.B \-\-public\-url
+has precedence.
+Without a URL, HTTP checks are explicitly marked as skipped.
+Public URLs require HTTPS; HTTP is allowed only on loopback addresses.
+.TP
+.B http_timeout
+HTTP request timeout in seconds (default 10).
+.PP
+Local checks validate Release checksums, Packages/Sources, search JSON,
+and the presence and sizes of package files.
+Package payloads are not rehashed.
+Only compressed Contents files need to exist when their decompressed
+contents match the corresponding Release entry.
+HTTP checks compare Release/InRelease, Packages/Sources and JSON files
+with the local publication.
+.PP
+Sources must have been checked within their
+.B check_interval
+plus
+.BR max_run_age .
+Health checks do not create or upgrade the state database.
+If maintenance or metadata generation is holding a lock, index checks are
+deferred and the command exits with status 1; retry after that operation.
+The JSON result includes
+.BR healthy ,
+.BR complete ,
+.BR checked_at ,
+.BR checks ,
+and
+.BR errors .
 .SH RETENTION AND RECOVERY
 Retention applies only to package names and repositories selected by
 configured sources.
@@ -228,7 +296,8 @@ Diagnostics are written to standard error.
 The command completed successfully.
 .TP
 .B 1
-A maintenance, configuration, validation or publication error occurred.
+A maintenance, configuration, validation or publication error occurred,
+or a health check found a problem or could not finish.
 Completed steps remain recorded for retry.
 .TP
 .B 2

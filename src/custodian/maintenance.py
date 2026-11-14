@@ -613,34 +613,55 @@ class Maintenance:
 
     def run(self, *, fetch=True, force=False, imports=True, publish=True, cleanup=False):
         with self.locked() as state:
-            inventory = self.inventories()
-            missing = set(self.config.repositories) - set(inventory)
-            if missing:
-                raise ValueError(f"Target repositories do not exist: {sorted(missing)}")
-            actions, errors = self._publish(state) if publish else ([], [])
-            if fetch:
-                more, failures = self._fetch(state, inventory, force)
-                actions.extend(more)
-                errors.extend(failures)
-            if imports:
-                more, failures = self._import(state, inventory)
-                actions.extend(more)
-                errors.extend(failures)
-            if publish:
-                more, failures = self._publish(state)
-                actions.extend(more)
-                errors.extend(failures)
-            if cleanup and not errors:
-                result = self._cleanup(state)
-                actions.extend(result["actions"])
-                errors.extend(result["errors"])
-            return {"actions": actions, "errors": errors, "status": status(self.config.state_dir)}
+            full_run = fetch and imports and publish
+            if full_run:
+                state.run_started()
+            try:
+                result = self._run(
+                    state,
+                    fetch=fetch,
+                    force=force,
+                    imports=imports,
+                    publish=publish,
+                    cleanup=cleanup,
+                )
+            except Exception as error:
+                if full_run:
+                    state.run_finished([str(error) or type(error).__name__])
+                raise
+            if full_run:
+                state.run_finished(result["errors"])
+            return result
+
+    def _run(self, state, *, fetch, force, imports, publish, cleanup):
+        inventory = self.inventories()
+        missing = set(self.config.repositories) - set(inventory)
+        if missing:
+            raise ValueError(f"Target repositories do not exist: {sorted(missing)}")
+        actions, errors = self._publish(state) if publish else ([], [])
+        if fetch:
+            more, failures = self._fetch(state, inventory, force)
+            actions.extend(more)
+            errors.extend(failures)
+        if imports:
+            more, failures = self._import(state, inventory)
+            actions.extend(more)
+            errors.extend(failures)
+        if publish:
+            more, failures = self._publish(state)
+            actions.extend(more)
+            errors.extend(failures)
+        if cleanup and not errors:
+            result = self._cleanup(state)
+            actions.extend(result["actions"])
+            errors.extend(result["errors"])
+        return {"actions": actions, "errors": errors, "status": status(self.config.state_dir)}
 
     def retry(self, job_id):
         with self.locked() as state, state.db:
             changed = state.db.execute(
-                "UPDATE targets SET status='pending',error=NULL WHERE job=? AND status='conflict'",
-                (job_id,),
+                "UPDATE targets SET status='pending',error=NULL,since=? WHERE job=? AND status='conflict'",
+                (time.time(), job_id),
             ).rowcount
             if not changed:
                 raise ValueError("No conflicted targets found for this task")

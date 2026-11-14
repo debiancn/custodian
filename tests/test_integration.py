@@ -306,3 +306,21 @@ def test_cleanup_of_source_versions_updates_sources_and_cache(repository, tmp_pa
     assert len(list((worker.config.state_dir / "objects").iterdir())) == 1
     sources = (worker.config.publish_root / "dists/trixie/main/source/Sources").read_text()
     assert "Version: 2.0" in sources and "Version: 1.0" not in sources
+
+
+def test_health_after_real_download_publish_and_cleanup(repository, tmp_path):
+    from custodian.health import check_health
+
+    worker, source = repository
+    web = tmp_path / "upstream"
+    web.mkdir()
+    shutil.copyfile(binary(tmp_path, "4.0"), web / "current.deb")
+    with serve(web) as upstream:
+        source["url"] = upstream + "/current.deb"
+        assert not worker.run(cleanup=True)["errors"]
+    with serve(worker.config.publish_root) as public:
+        result = check_health(worker.config, public_url=public)
+    assert result["healthy"], result
+    assert result["checks"]["indexes"]["suites"] == ["bookworm", "trixie"]
+    assert result["checks"]["http"]["files_checked"] > 4
+    assert result["checks"]["queue"]["pending_targets"] == 0

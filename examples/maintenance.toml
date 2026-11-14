@@ -5,6 +5,15 @@ binary = "/usr/bin/aptly"
 config = "/etc/aptly.conf"
 publish_root = "/srv/repo/aptly/public"
 
+[health]
+max_run_age = 3600
+max_pending_age = 3600
+max_pending_tasks = 100
+min_free_bytes = 1073741824
+min_free_percent = 10
+http_timeout = 10
+# public_url = "https://repo.debiancn.org/"
+
 [[sources]]
 name = "chrome"
 kind = "apt"

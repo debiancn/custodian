@@ -35,6 +35,25 @@ custodian --config maintenance.toml publish
 
 任务进度写入SQLite。修改仓库前先登记待发布状态，失败后下一次执行继续；任务已经完成但包后来被移出仓库时，会重新打开对应目标。每个候选独立处理，一个包冲突不会阻断同来源的其他包。
 
+## 健康检查
+
+```sh
+custodian --config maintenance.toml health
+custodian --config maintenance.toml health --public-url https://repo.debiancn.org/
+```
+
+`health`只读任务数据库和已发布文件，不调用aptly、不下载上游包、不导入或修改仓库。输出JSON，健康时退出0，异常或检查未完成时退出1，参数错误退出2。结果包括`healthy`、`complete`、`checked_at`、各项`checks`和`errors`。
+
+检查项包括最近一次完整`run`的成功时间及最后错误、待处理目标数量与年龄、任务冲突、发布失败、来源检查时间、状态目录与发布目录的可用空间，以及Release校验和、Packages/Sources、搜索JSON和包文件的存在性与大小。包文件内容不逐一重新计算哈希。Release仅提供压缩版Contents时，解压后核对其逻辑索引校验和。
+
+只运行`upload`、`fetch`、`publish`或`run --no-fetch`不会更新完整维护成功时间。没有下载到新版本但完整`run`成功，仍会更新该时间。升级旧数据库后，要先完成一次完整`run`才有这条记录；`health`本身不会升级数据库或用文件修改时间推断成功。失败重试保留原待处理起始时间。
+
+`[health]`配置见示例。默认完整运行允许间隔3600秒，待处理目标允许100个、最长3600秒；冲突和已记录的错误立即报告。来源检查按各自`check_interval`加3600秒宽限判断。可用空间须同时满足至少1GiB和10%。这些阈值分别由`max_run_age`、`max_pending_tasks`、`max_pending_age`、`min_free_bytes`、`min_free_percent`调整。
+
+设置`public_url`或传入`--public-url`后，还通过HTTP核对Release/InRelease、各Packages/Sources表示和搜索JSON是否与本地一致；HTTP检查使用`http_timeout`（默认10秒）限制请求等待。HTTPS用于公网，HTTP仅允许loopback测试地址。未配置URL时，`checks.http.status`为`skipped`，其余检查照常执行。
+
+维护或元数据进程持锁时，索引检查返回`deferred`，`complete`和`healthy`均为false，退出1；可稍后重试。此时不会等待长任务结束，也不会打开aptly数据库。
+
 ## 人工上传
 
 直接上传并立即发布，无需为单次上传编写TOML：

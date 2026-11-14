@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import time
 from pathlib import Path
 
 
@@ -28,8 +29,38 @@ class State:
             CREATE TABLE IF NOT EXISTS flags (
                 name TEXT PRIMARY KEY, value TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS maintenance_run (
+                id INTEGER PRIMARY KEY CHECK (id=1), started_at REAL,
+                finished_at REAL, last_success_at REAL, error TEXT
+            );
         """)
+        for table in ("targets", "publications"):
+            columns = {row[1] for row in self.db.execute(f"PRAGMA table_info({table})")}
+            if "since" not in columns:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN since REAL")
         self.db.commit()
+
+    def run_started(self):
+        with self.db:
+            self.db.execute(
+                "INSERT INTO maintenance_run(id,started_at) VALUES (1,?) "
+                "ON CONFLICT(id) DO UPDATE SET started_at=excluded.started_at,finished_at=NULL",
+                (time.time(),),
+            )
+
+    def run_finished(self, errors):
+        now = time.time()
+        with self.db:
+            self.db.execute(
+                "UPDATE maintenance_run SET finished_at=?,error=?, "
+                "last_success_at=CASE WHEN ? IS NULL THEN ? ELSE last_success_at END WHERE id=1",
+                (
+                    now,
+                    "\n".join(errors) if errors else None,
+                    "\n".join(errors) if errors else None,
+                    now,
+                ),
+            )
 
     def close(self):
         self.db.close()
@@ -41,13 +72,13 @@ class State:
                 (job_id, source, json.dumps(artifact)),
             )
             self.db.executemany(
-                "INSERT OR IGNORE INTO targets(job,repo) VALUES (?,?)",
-                [(job_id, target) for target in targets],
+                "INSERT OR IGNORE INTO targets(job,repo,since) VALUES (?,?,?)",
+                [(job_id, target, time.time()) for target in targets],
             )
 
             self.db.executemany(
-                "UPDATE targets SET status='pending',error=NULL WHERE job=? AND repo=? AND status='complete'",
-                [(job_id, target) for target in reopen],
+                "UPDATE targets SET status='pending',error=NULL,since=? WHERE job=? AND repo=? AND status='complete'",
+                [(time.time(), job_id, target) for target in reopen],
             )
 
     def pending(self):
@@ -57,15 +88,17 @@ class State:
     def target(self, job_id, repo, status, error=None):
         with self.db:
             self.db.execute(
-                "UPDATE targets SET status=?,error=? WHERE job=? AND repo=?",
-                (status, error, job_id, repo),
+                "UPDATE targets SET since=CASE WHEN status=? THEN COALESCE(since,?) ELSE ? END, "
+                "status=?,error=? WHERE job=? AND repo=?",
+                (status, time.time(), time.time(), status, error, job_id, repo),
             )
 
     def dirty(self, repo, error=None):
         with self.db:
             self.db.execute(
-                "INSERT INTO publications VALUES (?,?) ON CONFLICT(repo) DO UPDATE SET error=excluded.error",
-                (repo, error),
+                "INSERT INTO publications(repo,error,since) VALUES (?,?,?) "
+                "ON CONFLICT(repo) DO UPDATE SET error=excluded.error,since=COALESCE(since,excluded.since)",
+                (repo, error, time.time()),
             )
 
     def published(self, repo):
@@ -128,5 +161,33 @@ def status(directory):
             ).fetchone()
             is not None,
         }
+    finally:
+        connection.close()
+
+
+def health_state(directory):
+    """Read one consistent snapshot, including databases from before health tracking."""
+    path = Path(directory) / "state.sqlite3"
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing maintenance state database: {path}")
+    connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        connection.execute("BEGIN")
+        tables = {
+            row[0]
+            for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        result = {
+            "tasks": [dict(row) for row in connection.execute("SELECT * FROM targets")],
+            "publications": [dict(row) for row in connection.execute("SELECT * FROM publications")],
+            "checks": [dict(row) for row in connection.execute("SELECT * FROM checks")],
+            "flags": {row[0]: row[1] for row in connection.execute("SELECT name,value FROM flags")},
+            "run": None,
+        }
+        if "maintenance_run" in tables:
+            row = connection.execute("SELECT * FROM maintenance_run WHERE id=1").fetchone()
+            result["run"] = dict(row) if row else None
+        return result
     finally:
         connection.close()

@@ -1,3 +1,12 @@
+custodian (0.4.3) unstable; urgency=medium
+
+  * Add read-only health checks for maintenance history, queued work,
+    publication failures, disk space and local/public repository indexes.
+  * Record full-run outcomes and pending-work ages with an automatic
+    state database upgrade; document health settings and exit status.
+
+ -- Boyuan Yang <byang@debian.org>  Fri, 13 Nov 2026 22:29:15 -0500
+
 custodian (0.4.2) unstable; urgency=medium
 
   * Install a custodian(1) manual covering commands, configuration,
