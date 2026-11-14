@@ -1,0 +1,14 @@
+[Unit]
+Description=Maintain configured DebianCN repository packages
+ConditionPathExists=/etc/custodian/maintenance.toml
+
+[Service]
+Type=oneshot
+User=repo
+Group=repo
+ExecStart=/usr/bin/custodian --config /etc/custodian/maintenance.toml run --cleanup
+UMask=0022
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+TimeoutStartSec=30min

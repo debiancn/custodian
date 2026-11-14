@@ -10,7 +10,7 @@ import lzma
 from collections.abc import Mapping
 from pathlib import Path
 
-from debian.deb822 import Packages, Release
+from debian.deb822 import Packages, Release, Sources
 
 REPO_BASEDIR = "/srv/repo/aptly/public"
 
@@ -69,7 +69,7 @@ def _checksums(release):
     return result
 
 
-def _packages(base: Path, relative: str, checksums: dict, observed: dict):
+def _packages(base: Path, relative: str, checksums: dict, observed: dict, parser=Packages):
     for suffix, decompress in (
         ("", lambda data: data),
         (".gz", gzip.decompress),
@@ -96,7 +96,7 @@ def _packages(base: Path, relative: str, checksums: dict, observed: dict):
                 raise RepositoryChangedError(f"Release checksum mismatch: {path}")
         return [
             dict(package)
-            for package in Packages.iter_paragraphs(
+            for package in parser.iter_paragraphs(
                 io.StringIO(data.decode("utf-8")), use_apt_pkg=False
             )
         ]
@@ -141,3 +141,21 @@ def parse_debrepo(basedir=REPO_BASEDIR):
         if _signature(path) != signature:
             raise RepositoryChangedError(f"Index changed while collecting metadata: {path}")
     return result
+
+
+def parse_source_indexes(basedir, suite):
+    """Read checksummed Sources records for post-publication verification."""
+    base = _relative_path(Path(basedir) / "dists", suite)
+    observed = {}
+    release = ReleaseRepo(
+        dict(Release(io.StringIO(_read(base / "Release", observed).decode("utf-8"))))
+    )
+    records = []
+    for component in release.get_components():
+        records.extend(
+            _packages(base, f"{component}/source/Sources", _checksums(release), observed, Sources)
+        )
+    for path, signature in observed.items():
+        if _signature(path) != signature:
+            raise RepositoryChangedError(f"Index changed while reading Sources: {path}")
+    return records

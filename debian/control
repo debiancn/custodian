@@ -4,6 +4,9 @@ Maintainer: DebianCN Repo Admin <repo@debiancn.org>
 Uploaders:
  Boyuan Yang <073plan@gmail.com>,
 Build-Depends:
+ aptly,
+ gpgv,
+ gnupg,
  debhelper-compat (= 14),
  dh-sequence-python3,
  pybuild-plugin-pyproject,
@@ -24,6 +27,7 @@ Package: python3-custodian
 Architecture: all
 Depends:
  aptly,
+ gpgv,
  python3:any (>= 3.11),
 Suggests:
  devscripts,

@@ -1,3 +1,4 @@
 python3-custodian: no-manual-page [usr/bin/custodian-dinstall]
 python3-custodian: no-manual-page [usr/bin/custodian-metadata]
 python3-custodian: no-manual-page [usr/bin/update-repo-metadata]
+python3-custodian: no-manual-page [usr/bin/custodian]

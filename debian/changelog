@@ -1,3 +1,15 @@
+custodian (0.4.1) unstable; urgency=medium
+
+  * Add verified downloads, recoverable imports and publication, task
+    state, and version retention with post-publication garbage collection
+    and completed-task cache cleanup.
+  * Add immediate deb/dsc uploads without per-upload TOML configuration.
+  * Install maintenance units, configuration examples and documentation;
+    add gpgv runtime support, integration-test dependencies and the CLI
+    lintian override.
+
+ -- Boyuan Yang <byang@debian.org>  Fri, 13 Nov 2026 21:39:39 -0500
+
 custodian (0.4.0) unstable; urgency=medium
 
   * Modernize the setuptools build with pyproject.toml and a src layout.

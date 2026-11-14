@@ -1,0 +1,10 @@
+[Unit]
+Description=Check DebianCN repository maintenance tasks every thirteen minutes
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=13min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

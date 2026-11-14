@@ -1,0 +1,29 @@
+state_dir = "/srv/repo/custodian"
+
+[aptly]
+binary = "/usr/bin/aptly"
+config = "/etc/aptly.conf"
+publish_root = "/srv/repo/aptly/public"
+
+[[sources]]
+name = "chrome"
+kind = "apt"
+url = "https://dl.google.com/linux/chrome/deb/"
+distribution = "stable"
+components = ["main"]
+architecture = "amd64"
+keyring = "/usr/share/keyrings/google-linux-signing-keyring.gpg"
+packages = ["google-chrome-stable", "google-chrome-beta", "google-chrome-unstable"]
+targets = ["bookworm", "trixie"]
+check_interval = 86400
+keep_versions = 1
+
+[[sources]]
+name = "wechat"
+kind = "direct"
+url = "https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb"
+architecture = "amd64"
+packages = ["wechat"]
+targets = ["bookworm", "trixie"]
+check_interval = 86400
+keep_versions = 1

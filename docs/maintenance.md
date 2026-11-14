@@ -1,0 +1,93 @@
+# 维护任务
+
+`custodian`管理下载、待导入任务和发布。配置示例见`examples/maintenance.toml`。下载文件、任务数据库和锁保存在配置的`state_dir`；aptly继续管理仓库和包池。
+
+## 配置
+
+正式配置路径为`/etc/custodian/maintenance.toml`，也可以通过`--config`指定本地配置。先根据实际仓库和公钥路径调整示例，再进行预演。APT来源必须提供已信任的keyring，验证InRelease签名和索引SHA256；直链来源检查HTTPS、包身份、完整解压，以及配置中可选的`sha256`和`size`。
+
+`targets`为已存在且以同名distribution发布到本地根前缀的aptly仓库。`check_interval`单位为秒；`keep_versions`是每个目标仓库内、每个包名/架构保留的最新版本数量；按Debian版本语义计数，等价版本一起保留。`packages`之外的包不会加入版本淘汰清单。
+
+## 预演和状态
+
+```sh
+custodian --config maintenance.toml plan
+custodian --config maintenance.toml plan --check-upstream
+custodian --config maintenance.toml status
+custodian --config maintenance.toml cleanup --dry-run
+```
+
+`plan`读取当前aptly库存，列出按Debian版本顺序计算的旧版本候选；`--check-upstream`额外读取并验证上游索引，不下载deb。`cleanup --dry-run`同时显示aptly全库无引用文件的预演输出。预演不移除仓库引用或包文件，同时列出可回收的任务缓存。
+
+## 下载、导入和发布
+
+```sh
+custodian --config maintenance.toml fetch
+custodian --config maintenance.toml run
+custodian --config maintenance.toml run --no-fetch
+custodian --config maintenance.toml run --cleanup
+custodian --config maintenance.toml publish
+```
+
+`fetch`只下载和排队，不修改aptly仓库。`run`先重试待发布任务，再检查到期来源、导入、发布并更新搜索JSON。`--force-check`忽略来源检查间隔。`--cleanup`在本轮全部成功后执行旧版本清理。`publish`只重试已有的待发布记录。
+
+一次下载可用于多个目标仓库。APT来源的版本和SHA256已在所有目标中存在时跳过下载；直链来源没有版本索引时，需要下载后识别包身份。验证后的包保存在按SHA256区分的目录中，以标准包名导入。相同内容跳过，跨仓库复用已有记录；同版本同架构内容不同会保留为冲突，不自动force-replace。
+
+任务进度写入SQLite。修改仓库前先登记待发布状态，失败后下一次执行继续；任务已经完成但包后来被移出仓库时，会重新打开对应目标。每个候选独立处理，一个包冲突不会阻断同来源的其他包。
+
+## 人工上传
+
+直接上传并立即发布，无需为单次上传编写TOML：
+
+```sh
+custodian upload --repo trixie package.deb
+custodian upload --repo bookworm --repo trixie package.dsc
+custodian upload --repo trixie first.deb second.deb
+```
+
+`upload`先校验全部输入，再导入指定仓库、发布并更新搜索JSON。它只处理本次提交的文件和目标仓库；重复内容跳过导入，同包名/版本/架构的内容冲突会报错。命令完成后输出JSON结果；校验、导入或发布失败时返回非零状态，已登记的任务和待发布记录可继续重试。
+
+目标仓库必须已存在，并以同名distribution发布到本地根前缀。已有`/etc/custodian/maintenance.toml`时，沿用其中的公共路径配置，不读取下载来源；也可通过全局`--config`指定公共配置。没有TOML时，默认使用`/etc/aptly.conf`和`/srv/repo/custodian`，发布目录由aptly的`rootDir`推导。可在`upload`后用`--aptly-config`、`--aptly-binary`、`--state-dir`、`--publish-root`覆盖路径，例如：
+
+```sh
+custodian upload --aptly-config /path/to/aptly.conf \
+  --state-dir /path/to/custodian-state --repo trixie package.deb
+```
+
+命令应以管理该aptly仓库的用户运行。源包的`.dsc`和其引用文件必须位于同一目录。上传时验证全部文件的大小和SHA256，并复制为独立的完整任务。源包指纹包含`.dsc`和所有关联文件，原输入保留。
+
+需要稍后统一导入时，仍可使用`enqueue`：
+
+```sh
+custodian --config maintenance.toml enqueue --repo trixie package.deb
+custodian --config maintenance.toml enqueue --repo bookworm --repo trixie package.dsc
+custodian --config maintenance.toml run --no-fetch
+```
+
+`status`显示冲突和失败记录。确认冲突原因并处理仓库或输入后，可再次执行`upload`重新检查，或用`custodian --config maintenance.toml retry JOB_ID`重新开放队列中的冲突任务。这些命令不强制替换包。来源索引中的冲突修复后，可用`run --force-check`立即重新检查。
+
+## 清理旧版本
+
+```sh
+custodian --config maintenance.toml cleanup --dry-run
+custodian --config maintenance.toml cleanup
+```
+
+实际清理只移除配置中列出的包超出`keep_versions`的旧版本引用。它先恢复待发布任务，再重新计算保留列表，移除旧版本、发布并核对Packages/Sources与仓库库存一致，更新搜索JSON，最后执行aptly的`db cleanup`。这个回收步骤覆盖整个aptly数据库的无引用文件；其他仓库和snapshot仍引用的包继续保留。
+
+发布或校验失败时保留待发布记录，停止回收；再次运行`cleanup`即可继续。实际清理还回收custodian缓存中已完成、所有仓库均不再引用的包文件。待处理或冲突任务使用的缓存保留，任务历史和原始上传文件保留。
+
+## 定时器
+
+提供`custodian-maintenance.service`和13分钟timer，配置不存在时不运行。安装包不会自动启用它们。timer执行`run --cleanup`。每次任务共用一把锁，防止手工命令和定时任务同时修改仓库。成功发布后会立即生成搜索JSON，原有的元数据定时器可继续运行。
+
+切换生产前，先停止对应的旧下载和导入cron，确认目标、公钥、签名和目录权限，再启用新timer。部署步骤应先预演，再执行首次维护，最后启用timer。
+
+## 本地验证
+
+```sh
+uv sync --locked
+uv run pytest
+```
+
+真实aptly端到端测试使用临时仓库和临时GPG密钥。系统未安装aptly时，可通过`CUSTODIAN_TEST_APTLY=/absolute/path/to/aptly`指定独立测试二进制。全部测试与服务器生产仓库分离。
