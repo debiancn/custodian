@@ -1,0 +1,10 @@
+tar-ignore = .git
+tar-ignore = .venv
+tar-ignore = .pybuild
+tar-ignore = .pytest_cache
+tar-ignore = .ruff_cache
+tar-ignore = __pycache__
+tar-ignore = *.py[cod]
+tar-ignore = *.egg-info
+tar-ignore = build
+tar-ignore = dist

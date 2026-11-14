@@ -1,0 +1,3 @@
+# Paths may be overridden without changing the packaged systemd service.
+# CUSTODIAN_REPO_DIR=/srv/repo/aptly/public
+# CUSTODIAN_INFO_DIR=/srv/repo/aptly/public/info

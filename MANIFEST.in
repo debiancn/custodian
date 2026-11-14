@@ -1,0 +1,7 @@
+include LICENSE
+include README.md
+include src/custodian-dinstall
+include src/custodian-dinstall.service
+include src/custodian-dinstall.timer
+recursive-include systemd *.service *.timer *.default
+recursive-include tests *.py

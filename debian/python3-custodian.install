@@ -1,0 +1,7 @@
+debian/aptly-api.service usr/lib/systemd/system/
+debian/aptly-api@.service usr/lib/systemd/system/
+src/custodian-dinstall usr/bin/
+src/custodian-dinstall.service usr/lib/systemd/system/
+src/custodian-dinstall.timer usr/lib/systemd/system/
+systemd/custodian-update-repo-metadata.service usr/lib/systemd/system/
+systemd/custodian-update-repo-metadata.timer usr/lib/systemd/system/

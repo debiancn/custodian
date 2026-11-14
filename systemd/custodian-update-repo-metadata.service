@@ -1,0 +1,14 @@
+[Unit]
+Description=Update DebianCN repository search metadata
+
+[Service]
+Type=oneshot
+User=repo
+Group=repo
+EnvironmentFile=-/etc/default/custodian
+ExecStart=/usr/bin/update-repo-metadata
+UMask=0022
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+TimeoutStartSec=5min

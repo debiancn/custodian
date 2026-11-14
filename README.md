@@ -6,7 +6,7 @@ This is the source code of automatic repository management system.
 Explanations
 ------------
 
-* data_collector.py
+* src/custodian/data_collector.py
 
   basic parser for local repo. Will return a debian.deb822-like object.
 
@@ -26,7 +26,7 @@ custodian: 自定义deb软件源上传、构建和发布系统
 目标平台
 --------
 
-Debian 9 (Python3.5)
+Debian 13 (Python 3.13)，Python >= 3.11
 
 软件依赖
 --------
@@ -35,6 +35,7 @@ Debian 9 (Python3.5)
 * sbuild - 本地构建软件包
 * mk-sbuild - 来自ubuntu-dev-tools，方便地创建sbuild环境
 * python3 - 脚本语言解释器
+* python3-debian - 解析软件源索引
 
 工作流程
 --------
@@ -69,4 +70,17 @@ CUSTODIAN_SBUILD_LOG_DIR="${CUSTODIAN_SBUILD_BASE_DIR}/logs/"
 
 * aptly 带起来子进程（可丢弃 stdin/stdout/stderr），使用固定位置 UNIX socket 进行通信。
 * 二进制上传（无 changes 文件）由文件夹名区分目标代号，其它信息由 aptly 完成。
+
+构建与元数据更新
+----------------
+
+项目使用 pyproject.toml 和 setuptools 构建：
+
+```sh
+uv sync --locked
+uv build
+uv run update-repo-metadata --repo-dir /srv/repo/aptly/public
+```
+
+元数据更新命令执行一次后退出；`custodian-update-repo-metadata.timer` 每5分钟触发一次。
 

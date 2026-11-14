@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "custodian"
+version = "0.4.0"
+description = "DebianCN Custodian archive toolkit"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "LicenseRef-Public-Domain"
+license-files = ["LICENSE"]
+authors = [{name = "Boyuan Yang", email = "073plan@gmail.com"}]
+dependencies = ["python-debian>=0.1.49"]
+classifiers = [
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: System :: Software Distribution",
+]
+
+[project.urls]
+Homepage = "https://github.com/debiancn/custodian"
+Repository = "https://github.com/debiancn/custodian"
+
+[project.scripts]
+update-repo-metadata = "custodian.update_repo_metadata:main"
+custodian-metadata = "custodian.update_repo_metadata:main"
+
+[dependency-groups]
+dev = ["build>=1.2", "pytest>=8", "ruff>=0.11"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["custodian*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP"]
