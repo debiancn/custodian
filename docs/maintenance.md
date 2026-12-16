@@ -73,7 +73,7 @@ custodian upload --aptly-config /path/to/aptly.conf \
   --state-dir /path/to/custodian-state --repo trixie package.deb
 ```
 
-命令应以管理该aptly仓库的用户运行。源包的`.dsc`和其引用文件必须位于同一目录。上传时验证全部文件的大小和SHA256，并复制为独立的完整任务。源包指纹包含`.dsc`和所有关联文件，原输入保留。
+命令应以管理该aptly仓库的用户运行。校验deb时通过管道逐项读取解压后的内容，不写入临时目录，因此大包不受`/tmp`容量限制。源包的`.dsc`和其引用文件必须位于同一目录。上传时验证全部文件的大小和SHA256，并复制为独立的完整任务。源包指纹包含`.dsc`和所有关联文件，原输入保留。
 
 需要稍后统一导入时，仍可使用`enqueue`：
 

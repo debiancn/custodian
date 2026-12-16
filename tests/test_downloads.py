@@ -278,3 +278,82 @@ def test_invalid_data_tar_is_rejected(deb, tmp_path):
                 stream.write(b"\n")
     with pytest.raises(DownloadError):
         inspect_package(broken)
+
+
+def _build_deb(tmp_path, payload_size):
+    tree = tmp_path / "large"
+    (tree / "DEBIAN").mkdir(parents=True)
+    (tree / "DEBIAN/control").write_text(
+        "Package: large\nVersion: 1.0-1\nArchitecture: amd64\n"
+        "Maintainer: Test <test@example.invalid>\nDescription: fixture\n"
+    )
+    (tree / "usr/share/large").mkdir(parents=True)
+    (tree / "usr/share/large/payload").write_bytes(b"\0" * payload_size)
+    target = tmp_path / "large.deb"
+    subprocess.run(
+        ["dpkg-deb", "-Zxz", "--build", "--root-owner-group", str(tree), str(target)],
+        check=True,
+        capture_output=True,
+    )
+    return target
+
+
+def test_inspection_needs_no_space_for_decompressed_data(tmp_path):
+    """A small file size limit stands in for a small tmpfs: nothing large may be written."""
+    import resource
+    import sys
+
+    deb = _build_deb(tmp_path, 8 * 1024 * 1024)
+    assert deb.stat().st_size < 64 * 1024
+
+    def limit():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (1024 * 1024, 1024 * 1024))
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from pathlib import Path; from custodian.downloads import inspect_package; "
+            "print(inspect_package(Path(sys.argv[1])).name)",
+            str(deb),
+        ],
+        capture_output=True,
+        text=True,
+        preexec_fn=limit,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "large"
+
+
+def test_corrupt_compressed_data_reports_dpkg_error(tmp_path):
+    deb = _build_deb(tmp_path, 1024 * 1024)
+    content = bytearray(deb.read_bytes())
+    content[-64:-32] = b"\xff" * 32
+    deb.write_bytes(bytes(content))
+    with pytest.raises(DownloadError, match="dpkg-deb failed"):
+        inspect_package(deb)
+
+
+def test_slow_decompression_times_out(deb, tmp_path, monkeypatch):
+    import os
+    import shutil
+    import time
+
+    from custodian import downloads
+
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    real = shutil.which("dpkg-deb")
+    script = fake / "dpkg-deb"
+    # The background child keeps the pipe open, as dpkg-deb's decompressor does.
+    script.write_text(
+        f'#!/bin/sh\ncase "$1" in --field) exec {real} "$@";; esac\nsleep 30 &\nsleep 30\n'
+    )
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(downloads, "_UNPACK_TIMEOUT", 0.5)
+    started = time.monotonic()
+    with pytest.raises(DownloadError, match="timed out"):
+        inspect_package(deb)
+    assert time.monotonic() - started < 10

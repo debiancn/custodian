@@ -8,9 +8,11 @@ import io
 import lzma
 import os
 import re
+import signal
 import subprocess
 import tarfile
 import tempfile
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -104,9 +106,9 @@ def _join(base, relative):
     return _check_url(urljoin(base.rstrip("/") + "/", relative))
 
 
-def _run(argv, *, stdout=subprocess.PIPE):
+def _run(argv):
     try:
-        result = subprocess.run(argv, stdout=stdout, stderr=subprocess.PIPE, timeout=300)
+        result = subprocess.run(argv, capture_output=True, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise DownloadError(f"{argv[0]} failed: {error}") from error
     if result.returncode:
@@ -229,6 +231,70 @@ def discover(source: dict) -> list[Candidate]:
         raise DownloadError(f"Invalid upstream metadata: {error}") from error
 
 
+_UNPACK_TIMEOUT = 300
+
+
+def _kill_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def _read_member(path, flag):
+    """Decompress one deb member through a pipe and read every tar entry.
+
+    The archive is streamed, so large packages need no temporary space.
+    """
+    timed_out = threading.Event()
+    with tempfile.TemporaryFile() as stderr:
+        try:
+            # dpkg-deb forks a decompressor; a new session lets a timeout stop both.
+            process = subprocess.Popen(
+                ["dpkg-deb", flag, str(path)],
+                stdout=subprocess.PIPE,
+                stderr=stderr,
+                start_new_session=True,
+            )
+        except OSError as error:
+            raise DownloadError(f"dpkg-deb failed: {error}") from error
+
+        def expire():
+            timed_out.set()
+            _kill_group(process)
+
+        timer = threading.Timer(_UNPACK_TIMEOUT, expire)
+        timer.start()
+        failure = None
+        try:
+            with tarfile.open(fileobj=process.stdout, mode="r|") as members:
+                for _ in members:
+                    pass
+            # Consume the end-of-archive padding so dpkg-deb never sees a closed pipe.
+            while process.stdout.read(1024 * 1024):
+                pass
+        except (OSError, tarfile.TarError) as error:
+            failure = error
+        except BaseException:
+            _kill_group(process)
+            process.wait()
+            raise
+        finally:
+            timer.cancel()
+        if failure is not None:
+            _kill_group(process)
+        process.stdout.close()
+        returncode = process.wait()
+        if timed_out.is_set():
+            raise DownloadError(f"dpkg-deb timed out after {_UNPACK_TIMEOUT} seconds")
+        if returncode > 0 or (returncode and failure is None):
+            stderr.seek(0)
+            message = stderr.read().decode(errors="replace").strip()
+            raise DownloadError(f"dpkg-deb failed: {message or f'exit status {returncode}'}")
+        if failure is not None:
+            raise DownloadError(f"Invalid deb package {path}: {failure}") from failure
+
+
 def inspect_package(
     path: Path, expected_name: str | None = None, expected_architecture: str | None = None
 ) -> Artifact:
@@ -249,11 +315,7 @@ def inspect_package(
         if expected_architecture is not None and architecture not in (expected_architecture, "all"):
             raise DownloadError("Package architecture does not match expected identity")
         for flag in ("--ctrl-tarfile", "--fsys-tarfile"):
-            with tempfile.TemporaryFile() as archive:
-                _run(["dpkg-deb", flag, str(path)], stdout=archive)
-                archive.seek(0)
-                with tarfile.open(fileobj=archive, mode="r:") as members:
-                    members.getmembers()
+            _read_member(path, flag)
         digest = hashlib.sha256()
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
