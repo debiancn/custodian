@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 
 from .config import load_config, upload_config
+from .download_stats import default_log_patterns, update_download_stats
 from .health import check_health
 from .maintenance import Maintenance
 from .state import status
@@ -58,6 +59,18 @@ def main(argv=None):
         "cleanup", help="remove old versions, publish, then collect unreferenced files"
     )
     cleanup.add_argument("--dry-run", action="store_true")
+    stats = commands.add_parser(
+        "download-stats", help="aggregate APT package downloads from nginx access logs"
+    )
+    stats.add_argument(
+        "--log",
+        action="append",
+        metavar="PATTERN",
+        help="nginx access log path or glob; repeatable "
+        "(default: CUSTODIAN_NGINX_LOG or /var/log/nginx/access.log*)",
+    )
+    stats.add_argument("--state-dir", type=Path)
+    stats.add_argument("--publish-root", type=Path)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     try:
@@ -70,12 +83,27 @@ def main(argv=None):
                 state_dir=args.state_dir,
                 publish_root=args.publish_root,
             )
+        elif args.command == "download-stats":
+            config = upload_config(
+                args.config,
+                default_path=DEFAULT_CONFIG,
+                state_dir=args.state_dir,
+                publish_root=args.publish_root,
+            )
         else:
             config = load_config(args.config or DEFAULT_CONFIG)
         if args.command == "health":
             result = check_health(config, public_url=args.public_url)
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result["healthy"] else 1
+        if args.command == "download-stats":
+            result = update_download_stats(
+                args.log or default_log_patterns(),
+                config.state_dir,
+                config.publish_root / "info",
+            )
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
         worker = Maintenance(config)
         if args.command == "plan":
             result = worker.preview(args.check_upstream)

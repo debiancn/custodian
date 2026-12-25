@@ -115,6 +115,75 @@ or pending/conflicted task references.
 .B \-\-dry\-run
 shows the proposed removals and aptly's collection preview without
 removing files or repository references.
+.TP
+.BR download\-stats " [\-\-log " "PATTERN " "] [\-\-state\-dir " "DIRECTORY " "] [\-\-publish\-root " "DIRECTORY "]"
+Read nginx access logs and aggregate successful package downloads into
+.IR info/downloads.json
+under the publication directory.
+Repeat
+.B \-\-log
+to select multiple paths or glob patterns.
+The command does not invoke aptly or modify repository contents.
+See
+.B DOWNLOAD STATISTICS
+for the counting rules and persistence details.
+.SH DOWNLOAD STATISTICS
+The
+.B download\-stats
+command reads plain or gzip-compressed rotated nginx access logs.
+By default it reads
+.IR /var/log/nginx/access.log* ;
+set
+.B CUSTODIAN_NGINX_LOG
+to a single pattern to override the default.
+Only GET requests from APT clients (the User-Agent contains
+.BR APT-HTTP/ )
+for files ending in
+.B .deb
+under
+.I /pool/
+with a successful 200 or 206 status are counted.
+Index requests, HEAD requests, other file types, browsers, crawlers and
+other non-APT clients are ignored.
+.PP
+Each package entry reports:
+.TP
+.B requests
+Number of successful package requests, including resume ranges.
+.TP
+.B downloads
+Number of completed downloads.
+A 200 response counts when the package size is known from the index and
+the transferred body is at least that size.
+When no size is known, every 200 response counts.
+A 206 range response never counts as a completed download.
+.TP
+.B bytes
+Total transferred package body bytes, including ranges.
+.PP
+Package names, versions and architectures come from the published
+.I info/*.json
+files.
+Files that have already been removed from those indexes get a best-effort
+mapping from their pool filename, and the mapping is retained.
+.PP
+Aggregates are stored in
+.I downloads.sqlite3
+in the state directory, keyed by log rotation period and calendar day.
+Re-reading a rotation period replaces its contribution, so repeated runs do
+not double count.
+Periods that rotate out of nginx's retention remain in the database.
+The command writes
+.I info/downloads.json
+atomically.
+No client IP addresses are stored or published.
+.PP
+Read access to the nginx logs is required.
+The packaged service uses supplementary group
+.B adm
+for this purpose.
+Downloads obtained from downstream mirrors do not appear in the origin
+server's logs.
 .SH UPLOAD OPTIONS
 If the maintenance configuration exists,
 .B upload
@@ -321,6 +390,12 @@ Default maintenance configuration.
 .I /srv/repo/custodian/state.sqlite3
 Default task database.
 .TP
+.I /srv/repo/custodian/downloads.sqlite3
+Default download statistics database.
+.TP
+.I /srv/repo/custodian/downloads.lock
+Download statistics update lock.
+.TP
 .I /srv/repo/custodian/objects/
 Default package cache.
 .TP
@@ -364,6 +439,19 @@ Run configured maintenance and apply retention:
 .nf
 custodian \-\-config /path/to/maintenance.toml run \-\-cleanup
 .fi
+.PP
+Collect package download statistics from the default nginx logs:
+.PP
+.nf
+custodian download\-stats
+.fi
+.PP
+Collect statistics from an explicit log pattern and state directory:
+.PP
+.nf
+custodian download\-stats \-\-log '/var/log/nginx/access.log*' \\
+  \-\-state\-dir /srv/repo/custodian
+.fi
 .SH SYSTEMD
 The Debian package provides
 .B custodian-maintenance.service
@@ -376,6 +464,15 @@ user and executes
 The timer runs four minutes after boot and then every thirteen minutes.
 The package does not enable or start these units automatically.
 The separate search metadata timer may remain enabled.
+.PP
+It also provides
+.B custodian-download-stats.service
+and
+.BR custodian-download-stats.timer .
+The service reads the nginx logs with supplementary group
+.B adm
+and runs hourly.
+It is disabled by default as well.
 .SH SEE ALSO
 .BR aptly (1),
 .BR dpkg-deb (1),

@@ -7,3 +7,5 @@ systemd/custodian-update-repo-metadata.service usr/lib/systemd/system/
 systemd/custodian-update-repo-metadata.timer usr/lib/systemd/system/
 systemd/custodian-maintenance.service usr/lib/systemd/system/
 systemd/custodian-maintenance.timer usr/lib/systemd/system/
+systemd/custodian-download-stats.service usr/lib/systemd/system/
+systemd/custodian-download-stats.timer usr/lib/systemd/system/

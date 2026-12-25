@@ -104,6 +104,25 @@ custodian --config maintenance.toml cleanup
 
 切换生产前，先停止对应的旧下载和导入cron，确认目标、公钥、签名和目录权限，再启用新timer。部署步骤应先预演，再执行首次维护，最后启用timer。
 
+## 下载量统计
+
+```sh
+custodian --config maintenance.toml download-stats
+custodian download-stats --log '/var/log/nginx/access.log*'
+```
+
+`download-stats`读取nginx访问日志并汇总软件包下载量，`--log`可重复指定路径或glob，默认使用`CUSTODIAN_NGINX_LOG`，否则为`/var/log/nginx/access.log*`（同时包含轮转和gzip压缩日志）。它不调用aptly，也不修改仓库内容；输出写入发布目录的`info/downloads.json`。
+
+只统计 User-Agent 含`APT-HTTP/`的 APT 客户端发出的、`GET /pool/`下`.deb`文件且状态码为200或206的请求；索引、HEAD请求、其他文件、浏览器、爬虫和 wget/curl 等非 APT 流量不计入`downloads.json`（SQLite 内部仍保留分类计数以便排查）。`requests`是成功请求数（含206续传），`downloads`是完成的下载数，`bytes`是传输的响应体字节数。索引提供`Size`时，只有200且响应字节数达到文件大小的请求才算完整下载；大小未知时按200计；206 Range请求不计为完整下载。这只是 APT 下载口径：`apt download`等只下载不安装的操作也会计入，HTTP 日志无法确认安装是否完成。包名、版本和架构取自已发布的`info/*.json`；已经不在索引中的旧文件会根据pool文件名做尽力而为的映射并保留。
+
+统计库保存在状态目录的`downloads.sqlite3`，按日志轮转周期和自然日记录。重新读取同一周期会替换该周期的贡献，因此重复运行不会重复计数；日志轮转删除后，已经汇总的周期仍保留。不保存原始客户端IP。当前自然日以及最早保留的那一天可能只有部分数据；长期统计依靠已持久化的周期，而不是保留期的日志。源站日志不包含USTC、XTOM等下游镜像站点的下载。
+
+nginx日志通常属于`www-data:adm`且权限为`0640`。需要以有读取权限的账户运行；打包的`custodian-download-stats.service`使用`repo`用户并附加`adm`组。service和timer默认不启用，部署时检查配置后手动启用：
+
+```sh
+sudo systemctl enable --now custodian-download-stats.timer
+```
+
 ## 本地验证
 
 ```sh
