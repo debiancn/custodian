@@ -1,3 +1,12 @@
+custodian (0.4.6) unstable; urgency=medium
+
+  * Add APT download statistics from nginx access logs, with an hourly
+    systemd timer and persistent per-rotation-period aggregates.
+  * Publish info/downloads.json with apt-only request, completed-download
+    and byte counts per package, version and architecture.
+
+ -- Boyuan Yang <byang@debian.org>  Fri, 25 Dec 2026 19:30:00 +0800
+
 custodian (0.4.5) unstable; urgency=medium
 
   * Support flat APT repositories whose InRelease/Release and Packages
