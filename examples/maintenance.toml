@@ -36,3 +36,18 @@ packages = ["wechat"]
 targets = ["bookworm", "trixie"]
 check_interval = 86400
 keep_versions = 1
+
+# Flat APT repository: InRelease/Release and Packages live at the repository
+# root instead of dists/<distribution>/<component>/binary-<arch>/.
+# Set flat = true, or use distribution = "./".
+# [[sources]]
+# name = "nexttrace"
+# kind = "apt"
+# url = "https://apt.nxtrace.org/"
+# flat = true
+# architecture = "amd64"
+# keyring = "/etc/apt/keyrings/nexttrace.gpg"
+# packages = ["nexttrace"]
+# targets = ["bookworm", "trixie"]
+# check_interval = 86400
+# keep_versions = 1

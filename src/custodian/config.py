@@ -48,6 +48,8 @@ def load_config(path, *, include_sources=True):
         names.add(name)
         if source.get("kind") not in ("apt", "direct"):
             raise ValueError(f"Invalid source kind: {name}")
+        if "flat" in source and type(source["flat"]) is not bool:
+            raise ValueError(f"Invalid flat flag for source {name}")
         for field in ("packages", "targets"):
             values = source.get(field)
             if (

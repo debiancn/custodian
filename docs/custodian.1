@@ -200,6 +200,17 @@ source and specifies its URL, package names and target repositories.
 APT sources require a trusted
 .B keyring
 for InRelease signature and index verification.
+Flat APT repositories keep
+.B InRelease
+and
+.B Packages
+at the repository root and use
+.B ./
+as the apt suite; set
+.B flat
+to true on such a source. The
+.B components
+setting is ignored for flat sources.
 Direct sources select one package and may pin its
 .B sha256
 and

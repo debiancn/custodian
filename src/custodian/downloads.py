@@ -116,9 +116,18 @@ def _run(argv):
     return result.stdout
 
 
+def _is_flat(source):
+    if source.get("flat") is True:
+        return True
+    return str(source.get("distribution", "stable")) in (".", "./")
+
+
 def _release(source):
-    distribution = str(source.get("distribution", "stable"))
-    base = _join(source["url"], f"dists/{distribution}/")
+    if _is_flat(source):
+        base = _check_url(source["url"].rstrip("/") + "/")
+    else:
+        distribution = str(source.get("distribution", "stable"))
+        base = _join(source["url"], f"dists/{distribution}/")
     keyring = Path(source["keyring"]).expanduser().resolve()
     if not keyring.is_file():
         raise DownloadError(f"Missing upstream keyring: {keyring}")
@@ -177,8 +186,14 @@ def discover(source: dict) -> list[Candidate]:
             raise DownloadError(f"Unknown source kind: {source['kind']}")
         base, checksums = _release(source)
         found = {}
-        for component in source.get("components", ["main"]):
-            relative = f"{component}/binary-{architecture}/Packages"
+        if _is_flat(source):
+            indexes = ["Packages"]
+        else:
+            indexes = [
+                f"{component}/binary-{architecture}/Packages"
+                for component in source.get("components", ["main"])
+            ]
+        for relative in indexes:
             for suffix, decompress in (
                 (".xz", lzma.decompress),
                 (".gz", gzip.decompress),

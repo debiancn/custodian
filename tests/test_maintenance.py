@@ -280,7 +280,9 @@ def test_config_and_status_do_not_create_state(tmp_path):
     assert not parsed.state_dir.exists()
 
 
-@pytest.mark.parametrize("change", ['kind="invalid"', "targets=[]", "keep_versions=0"])
+@pytest.mark.parametrize(
+    "change", ['kind="invalid"', "targets=[]", "keep_versions=0", 'flat="yes"']
+)
 def test_invalid_config_is_rejected(tmp_path, change):
     lines = [
         'state_dir="state"',

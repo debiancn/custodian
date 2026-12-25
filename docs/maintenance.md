@@ -6,6 +6,8 @@
 
 正式配置路径为`/etc/custodian/maintenance.toml`，也可以通过`--config`指定本地配置。先根据实际仓库和公钥路径调整示例，再进行预演。APT来源必须提供已信任的keyring，验证InRelease签名和索引SHA256；直链来源检查HTTPS、包身份、完整解压，以及配置中可选的`sha256`和`size`。
 
+普通APT来源按`dists/<distribution>/<component>/binary-<arch>/Packages`查找索引。若上游是 flat 仓库（apt 源写成`deb <url> ./`，`InRelease`/`Release`和`Packages`位于仓库根目录，例如 NextTrace、Typora），在`[[sources]]`中设置`flat = true`（或写`distribution = "./"`）；此时忽略`components`，直接从根目录读取`Packages`。
+
 `targets`为已存在且以同名distribution发布到本地根前缀的aptly仓库。`check_interval`单位为秒；`keep_versions`是每个目标仓库内、每个包名/架构保留的最新版本数量；按Debian版本语义计数，等价版本一起保留。`packages`之外的包不会加入版本淘汰清单。
 
 ## 预演和状态

@@ -145,7 +145,7 @@ def test_unsupported_source_url(url):
 
 
 @pytest.fixture
-def signed_source(tmp_path, deb, server):
+def signing(tmp_path):
     home = tmp_path / "gnupg"
     home.mkdir(mode=0o700)
     command = [
@@ -166,6 +166,15 @@ def signed_source(tmp_path, deb, server):
     )
     keyring = tmp_path / "keyring.gpg"
     keyring.write_bytes(subprocess.check_output(command + ["--export"]))
+    try:
+        yield command, keyring
+    finally:
+        subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"], check=True)
+
+
+@pytest.fixture
+def signed_source(tmp_path, deb, server, signing):
+    command, keyring = signing
     suite = tmp_path / "dists/stable"
     index_dir = suite / "main/binary-amd64"
     index_dir.mkdir(parents=True)
@@ -188,23 +197,71 @@ def signed_source(tmp_path, deb, server):
         check=True,
         capture_output=True,
     )
-    try:
-        yield {
-            "kind": "apt",
-            "url": server,
-            "distribution": "stable",
-            "architecture": "amd64",
-            "packages": ["demo"],
-            "keyring": str(keyring),
-        }
-    finally:
-        subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"], check=True)
+    return {
+        "kind": "apt",
+        "url": server,
+        "distribution": "stable",
+        "architecture": "amd64",
+        "packages": ["demo"],
+        "keyring": str(keyring),
+    }
+
+
+@pytest.fixture
+def signed_flat_source(tmp_path, deb, server, signing):
+    command, keyring = signing
+    payload = deb.read_bytes()
+    packages = ""
+    for version in ["0.9-1", "1.0-1"]:
+        packages += (
+            f"Package: demo\nVersion: {version}\nArchitecture: amd64\nFilename: ./demo.deb\n"
+            f"Size: {len(payload)}\nSHA256: {hashlib.sha256(payload).hexdigest()}\n\n"
+        )
+    compressed = gzip.compress(packages.encode())
+    (tmp_path / "Packages.gz").write_bytes(compressed)
+    release = tmp_path / "Release"
+    release.write_text(
+        "Suite: ./\nSHA256:\n"
+        f" {hashlib.sha256(compressed).hexdigest()} {len(compressed)} Packages.gz\n"
+    )
+    subprocess.run(
+        command + ["--yes", "--output", str(tmp_path / "InRelease"), "--clearsign", str(release)],
+        check=True,
+        capture_output=True,
+    )
+    return {
+        "kind": "apt",
+        "url": server,
+        "flat": True,
+        "architecture": "amd64",
+        "packages": ["demo"],
+        "keyring": str(keyring),
+    }
 
 
 def test_signed_apt_source_selects_latest(signed_source, deb, server, tmp_path):
     found = discover(signed_source)
     assert found == [candidate(deb, server)]
     assert download(found[0], tmp_path / "staging").name == "demo"
+
+
+def test_signed_flat_apt_source_selects_latest(signed_flat_source, deb, server, tmp_path):
+    found = discover(signed_flat_source)
+    assert found == [candidate(deb, server)]
+    assert download(found[0], tmp_path / "staging").name == "demo"
+
+
+def test_flat_apt_source_can_use_distribution_dot_slash(signed_flat_source):
+    source = dict(signed_flat_source)
+    source.pop("flat")
+    source["distribution"] = "./"
+    assert discover(source) == discover(signed_flat_source)
+
+
+def test_tampered_flat_apt_index_rejected(signed_flat_source, tmp_path):
+    (tmp_path / "Packages.gz").write_bytes(gzip.compress(b"tampered"))
+    with pytest.raises(DownloadError, match="checksum mismatch"):
+        discover(signed_flat_source)
 
 
 def test_tampered_apt_index_rejected(signed_source, tmp_path):
